@@ -349,6 +349,7 @@ final class NetworkLink extends ConnectivityManager.NetworkCallback {
         List<LinkProperties> allProps = new ArrayList<>();
         for (LinkSnapshot snapshot : snapshots) allProps.add(snapshot.properties);
         File tmp = new File(file.getParentFile(), "network-v4.tmp");
+        byte[] next = null;
         try {
             LinkedHashSet<Integer> writtenAddrs = new LinkedHashSet<>();
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -372,19 +373,26 @@ final class NetworkLink extends ConnectivityManager.NetworkCallback {
                     }
                 }
             }
-            byte[] next = bytes.toByteArray();
-            boolean changed = !alreadyPublished(file, next);
-            if (changed) {
+            next = bytes.toByteArray();
+            // Both files can remain empty when an IPv6-only link gains a CLAT route
+            // with Private DNS. The rename wakes ikernel to probe the new source.
+            boolean publish = next.length == 0 || !alreadyPublished(file, next);
+            if (publish) {
                 try (FileOutputStream out = new FileOutputStream(tmp)) {
                     out.write(next);
                 }
             }
             // DNS and Wi-Fi can change even when the IPv4 records stay the same.
             writeDns(allProps);
-            if (changed && !tmp.renameTo(file)) throw new IOException("Cannot publish IPv4 routes");
+            if (publish && !tmp.renameTo(file)) throw new IOException("Cannot publish IPv4 routes");
             WifiLink.refresh();
         } catch (IOException e) {
             tmp.delete();
+            if (next != null && alreadyPublished(file, next)) {
+                writeDns(allProps);
+                WifiLink.refresh();
+                return;
+            }
             file.delete();
             // No routes were published, so no DNS servers of this network either:
             // clear the previous network's list rather than leave it stale.

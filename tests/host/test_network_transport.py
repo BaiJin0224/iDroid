@@ -304,6 +304,24 @@ public class TransportReplay {
         cm.onRegisterDefault = () -> { cm.active = null; cm.links.remove(a); };
         NetworkLink.start(c, startupHome.toFile());
         expectNoLink();
+        // An IPv6-only default can gain a stacked CLAT route with both files still empty.
+        // Keep a hard link to the old inode to observe the rename that wakes ikernel.
+        Network v6 = new Network();
+        LinkProperties clat = link("9","2001:db8::1","2001:db8::53");
+        clat.setUsePrivateDns(true);
+        cm.primary.onAvailable(v6);
+        cm.primary.onCapabilitiesChanged(v6,cell);
+        Path route = home.resolve("network-v4");
+        Path old = Files.createLink(home.resolve("offline"), route);
+        cm.primary.onLinkPropertiesChanged(v6,clat);
+        expectNoLink();
+        if (Files.isSameFile(old,route)) throw new AssertionError("no route wakeup for CLAT");
+        staging = Files.createDirectory(home.resolve("network-v4.tmp"));
+        blocker = Files.createFile(staging.resolve("blocker"));
+        cm.primary.onLinkPropertiesChanged(v6,clat);
+        expectNoLink();
+        Files.delete(blocker);
+        Files.delete(staging);
         System.out.println("transport replay: "+count+" file-backed cases ok");
     }
 }
