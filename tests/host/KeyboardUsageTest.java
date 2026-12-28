@@ -2,10 +2,57 @@
 
 package dev.idroid.panel;
 
+import android.view.InputDevice;
 import android.view.KeyEvent;
 
-/** Physical Linux key positions take priority over Android layout and Num Lock remapping. */
+import java.util.Arrays;
+import java.util.function.Function;
+
+/** Physical keyboard discovery and HID mapping on the host JVM. */
 public final class KeyboardUsageTest {
+    private static Function<int[], boolean[]> keys(int... available) {
+        return requested -> {
+            boolean[] present = new boolean[requested.length];
+            for (int i = 0; i < requested.length; ++i)
+                for (int key : available) if (requested[i] == key) present[i] = true;
+            return present;
+        };
+    }
+
+    private static void devices() {
+        int alphabetic = InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+        int buttons = InputDevice.KEYBOARD_TYPE_NON_ALPHABETIC;
+        int[] typing = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_Z, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER};
+        if (!Keyboard.isKeyboard(alphabetic, false, false, keys(typing))) throw new AssertionError("built-in keyboard");
+        for (int i = 0; i < typing.length; ++i) {
+            int[] partial = typing.clone();
+            partial[i] = KeyEvent.KEYCODE_UNKNOWN;
+            if (Keyboard.isKeyboard(alphabetic, false, false, keys(partial)))
+                throw new AssertionError("built-in device missing key " + typing[i]);
+        }
+        if (Keyboard.isKeyboard(buttons, false, false, keys(typing))) throw new AssertionError("built-in buttons");
+        if (!Keyboard.isKeyboard(alphabetic, true, false, keys())) throw new AssertionError("external keyboard");
+
+        int[] digits = new int[10];
+        for (int i = 0; i < digits.length; ++i) digits[i] = KeyEvent.KEYCODE_NUMPAD_0 + i;
+        if (!Keyboard.isKeyboard(buttons, true, false, keys(digits))) throw new AssertionError("numeric keypad");
+        if (Keyboard.isKeyboard(buttons, true, false, keys(Arrays.copyOf(digits, 9))))
+            throw new AssertionError("incomplete keypad");
+        if (Keyboard.isKeyboard(buttons, false, false, keys(digits))) throw new AssertionError("internal keypad");
+        if (Keyboard.isKeyboard(buttons, true, true, keys(digits))) throw new AssertionError("game controller");
+
+        if (Keyboard.deviceUsage(KeyEvent.KEYCODE_A, 30, false) != 0x070004)
+            throw new AssertionError("built-in letter");
+        if (Keyboard.deviceUsage(KeyEvent.KEYCODE_BACK, 158, false) != 0
+                || Keyboard.deviceUsage(KeyEvent.KEYCODE_VOLUME_UP, 115, false) != 0
+                || Keyboard.deviceUsage(KeyEvent.KEYCODE_VOLUME_DOWN, 114, false) != 0
+                || Keyboard.deviceUsage(KeyEvent.KEYCODE_VOLUME_MUTE, 113, false) != 0)
+            throw new AssertionError("phone buttons on the keyboard device");
+        if (Keyboard.deviceUsage(KeyEvent.KEYCODE_BACK, 158, true) != 0x0c0224
+                || Keyboard.deviceUsage(KeyEvent.KEYCODE_VOLUME_UP, 115, true) != 0x0c00e9)
+            throw new AssertionError("external keyboard buttons");
+    }
+
     private static void expect(int code, int scan, int usage) {
         int got = Keyboard.usage(code, scan);
         if (got != usage) throw new AssertionError("code " + code + ", scan " + scan + ": expected "
@@ -13,6 +60,7 @@ public final class KeyboardUsageTest {
     }
 
     public static void main(String[] args) {
+        devices();
         expect(KeyEvent.KEYCODE_A, 16, 0x070014);  // AZERTY position Q
         expect(KeyEvent.KEYCODE_A, 0, 0x070004);
         expect(KeyEvent.KEYCODE_ESCAPE, 58, 0x070039);  // remapped Caps Lock

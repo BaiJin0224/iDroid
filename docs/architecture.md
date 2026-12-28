@@ -324,7 +324,9 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   reader stalls, and reconnecting or exiting invalidates the old producer so a
   late report or close cannot affect the new session. The
   [wireless display](#wireless-carplay-display) has a separate boot option.
-- **External keyboards.** Only connected keyboards publish HID services. The panel sends
+- **Physical keyboards.** On Android 10 and later, a built-in device must report an
+  alphabetic keyboard with A, Z, Space and Enter to publish an HID service. This keeps
+  phone buttons from hiding the iOS software keyboard. The panel sends
   all eight slots on connection, including empty slots for devices unplugged during boot.
   On removal, held keys are released on the old queue before the service terminates.
   Keyboard Power events let iOS switch between physical and software input.

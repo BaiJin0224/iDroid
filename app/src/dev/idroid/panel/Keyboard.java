@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 /** One HID keyboard per physical device. Device changes and keys come from the activity;
  * connection changes and indicator requests come from the panel link's reader. */
@@ -237,6 +238,14 @@ final class Keyboard {
         return code >= 0 && code < USAGES.length ? USAGES[code] : 0;
     }
 
+    // A phone can put its navigation and volume buttons on the same device
+    // as its typing keys. Leave those to MainActivity, including the screenshot chord.
+    static int deviceUsage(int code, int scan, boolean external) {
+        if (!external && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_VOLUME_UP
+                || code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_MUTE)) return 0;
+        return usage(code, scan);
+    }
+
     private static final int[] CAPABILITIES = {
         KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_META_LEFT,
         KeyEvent.KEYCODE_CTRL_RIGHT, KeyEvent.KEYCODE_SHIFT_RIGHT, KeyEvent.KEYCODE_ALT_RIGHT, KeyEvent.KEYCODE_META_RIGHT,
@@ -275,23 +284,41 @@ final class Keyboard {
         }
     }
 
+    // Like keygrab.c, check for typing keys before treating a built-in device as
+    // a keyboard. Publishing a button driver would hide the iOS software keyboard.
+    private static final int[] TYPING_KEYS = {
+        KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_Z, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER,
+    };
     private static final int[] KEYPAD = {
         KeyEvent.KEYCODE_NUMPAD_0, KeyEvent.KEYCODE_NUMPAD_1, KeyEvent.KEYCODE_NUMPAD_2, KeyEvent.KEYCODE_NUMPAD_3,
         KeyEvent.KEYCODE_NUMPAD_4, KeyEvent.KEYCODE_NUMPAD_5, KeyEvent.KEYCODE_NUMPAD_6, KeyEvent.KEYCODE_NUMPAD_7,
         KeyEvent.KEYCODE_NUMPAD_8, KeyEvent.KEYCODE_NUMPAD_9,
     };
 
+    private static boolean external(InputDevice d) {
+        return Build.VERSION.SDK_INT < 29 || d.isExternal();
+    }
+
     private static boolean isKeyboard(InputDevice d) {
         if (d == null || d.isVirtual() || !d.supportsSource(InputDevice.SOURCE_KEYBOARD)
-                || (Build.VERSION.SDK_INT >= 27 && !d.isEnabled()) || (Build.VERSION.SDK_INT >= 29 && !d.isExternal()))
+                || (Build.VERSION.SDK_INT >= 27 && !d.isEnabled()))
             return false;
-        if (d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) return true;
-        // Android also labels remotes, media controls and controller buttons
-        // non-alphabetic keyboards. Require actual keypad digits, not 0..9.
-        if (d.getKeyboardType() != InputDevice.KEYBOARD_TYPE_NON_ALPHABETIC
-                || d.supportsSource(InputDevice.SOURCE_GAMEPAD) || d.supportsSource(InputDevice.SOURCE_JOYSTICK))
-            return false;
-        for (boolean digit : d.hasKeys(KEYPAD)) if (!digit) return false;
+        boolean controller = d.supportsSource(InputDevice.SOURCE_GAMEPAD) || d.supportsSource(InputDevice.SOURCE_JOYSTICK);
+        return isKeyboard(d.getKeyboardType(), external(d), controller, d::hasKeys);
+    }
+
+    static boolean isKeyboard(int type, boolean external, boolean controller, Function<int[], boolean[]> hasKeys) {
+        int[] required;
+        if (type == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
+            if (external) return true;
+            required = TYPING_KEYS;
+        } else {
+            // Android also labels remotes, media controls and controller buttons
+            // non-alphabetic keyboards. Require an external keypad with all ten digits.
+            if (!external || controller || type != InputDevice.KEYBOARD_TYPE_NON_ALPHABETIC) return false;
+            required = KEYPAD;
+        }
+        for (boolean present : hasKeys.apply(required)) if (!present) return false;
         return true;
     }
 
@@ -379,7 +406,7 @@ final class Keyboard {
 
     synchronized void connected() {
         online = true;
-        if (slots == null) return;  // no external keyboards on the watch or Mac
+        if (slots == null) return;  // no keyboard slots on the watch or Mac
         // Clear boot identities that vanished before the panel connected.
         slots = devices(slots);
         for (int i = 0; i < SLOTS; ++i) {
@@ -416,7 +443,7 @@ final class Keyboard {
         int scan = e.getScanCode(), code = e.getKeyCode();
         int physical = scan != 0 ? scan : ~code;
         int held = s.held.get(physical);
-        int key = held != 0 ? held : usage(code, scan);
+        int key = held != 0 ? held : deviceUsage(code, scan, external(s.device));
         if (key == 0) return false;
         if (!online || !focused || (down && e.getRepeatCount() != 0)) return true;  // iOS repeats
         int locks = (e.isNumLockOn() ? 1 : 0) | (e.isCapsLockOn() ? 2 : 0) | (e.isScrollLockOn() ? 4 : 0);

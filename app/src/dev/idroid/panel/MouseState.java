@@ -29,7 +29,7 @@ final class MouseState {
 
     /** Whether an Android InputDevice belongs in the panel's mouse inventory.
      * Built-in non-external devices (such as fingerprint or key drivers that also
-     * advertise SOURCE_MOUSE) are excluded, matching Keyboard.isKeyboard, so they
+     * advertise SOURCE_MOUSE) are excluded even if they have typing keys, so they
      * cannot hold pointer capture and disable pen tablets. */
     static boolean isMouseDevice(boolean virtual, boolean enabled, boolean external, int sources) {
         return !virtual && enabled && external && mouseSource(sources);

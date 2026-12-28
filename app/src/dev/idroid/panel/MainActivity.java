@@ -772,8 +772,8 @@ public class MainActivity extends Activity {
                 && (e.isFromSource(InputDevice.SOURCE_MOUSE) || e.isFromSource(InputDevice.SOURCE_TOUCHPAD))) {
             return true;
         }
-        // A physical keyboard's Back and volume keys belong to that keyboard, not
-        // the host navigation bar or the phone's volume rocker.
+        // An external keyboard owns its Back and volume keys. A built-in keyboard
+        // leaves those to the phone's handlers below.
         if (!watch && !mac && link != null && (gamepad.key(e) || panel.mouseKey(e) || link.keyboard.key(e))) return true;
         // Before Android 13 back is a key (from 13 on, onCreate's callback has it), with nothing
         // of the gesture before its end.

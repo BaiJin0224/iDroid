@@ -143,11 +143,11 @@ The in-app setup guide checks your device automatically. See
 4. **Add another system** (optional) in **Settings → Device**, and switch between the
    installed ones there. Switching shuts down the one that is running.
 
-### External keyboards
+### Physical keyboards
 
-Connect a physical keyboard to Android before boot or while iOS is running. The phone
-accepts up to eight keyboards independently, including standalone keypads that
-Android identifies by their ten numeric keypad keys. To select a layout in iOS, open
+Use the phone's built-in physical keyboard or connect an external keyboard to Android
+before boot or while iOS is running. iOS accepts up to eight keyboards independently,
+including standalone keypads with all ten numeric keypad keys. To select a layout, open
 **Settings → General → Keyboard → Hardware Keyboard**. Android forwards key presses.
 iOS handles input methods and key repeat. Leaving the panel releases held keys.
 Unplugging the last keyboard removes it from iOS and restores software input.
