@@ -91,7 +91,7 @@ STUBS.update({
             return Integer.parseInt(name);
         }
     """,
-    "dev.idroid.panel.WifiLink": "static void refresh() {}",
+    "dev.idroid.panel.WifiLink": "static int updates; static void refresh() { ++updates; }",
 })
 STUBS["android.net.LinkProperties"] = STUBS["android.net.LinkProperties"].replace(
     "public java.util.List<LinkAddress> getLinkAddresses() { return java.util.Collections.emptyList(); }",
@@ -156,6 +156,23 @@ public class TransportReplay {
         NetworkCapabilities cell=new NetworkCapabilities(1); cell.metered=true; cm.caps.put(a,cell);
         cm.caps.put(a,wifi); // Deliberately stale synchronous service reply.
         cm.primary.onCapabilitiesChanged(a,cell); expect(0x076d);
+        // A repeated callback can arrive when a new staging file cannot be written.
+        Path staging = Files.createDirectory(home.resolve("network-v4.tmp"));
+        Path blocker = Files.createFile(staging.resolve("blocker"));
+        int updates = WifiLink.updates;
+        cm.primary.onCapabilitiesChanged(a,cell);
+        expectLink(0x076d, "192.0.2.1", "192.0.2.53");
+        if (WifiLink.updates == updates) throw new AssertionError("skipped Wi-Fi refresh");
+        cm.primary.onLinkPropertiesChanged(a,link("7","192.0.2.1","192.0.2.54"));
+        expectLink(0x076d, "192.0.2.1", "192.0.2.54");
+        // A genuinely changed route must still withdraw both stale files on failure.
+        cm.primary.onLinkPropertiesChanged(a,link("7","192.0.2.2","192.0.2.55"));
+        if (Files.exists(home.resolve("network-v4")) || Files.size(home.resolve("network-dns")) != 0)
+            throw new AssertionError("kept stale routes or DNS");
+        Files.delete(blocker);
+        Files.delete(staging);
+        cm.primary.onLinkPropertiesChanged(a,p);
+        expectLink(0x076d, "192.0.2.1", "192.0.2.53");
         cell.temporary=true; cm.primary.onCapabilitiesChanged(a,cell); expect(0x072d);
         cm.caps.put(a,wifi); wifi.metered=true; cm.primary.onCapabilitiesChanged(a,wifi); expect(0x0767);
         wifi.metered=false; cm.primary.onCapabilitiesChanged(a,wifi); expect(0x0727);
