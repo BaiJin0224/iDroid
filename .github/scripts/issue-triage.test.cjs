@@ -665,6 +665,14 @@ test('a fenced command keeps its URL, and quoting resumes after the fence', () =
 });
 
 test('code fences on list items end before prose outside the list', () => {
+    for (const [open, indent, close] of [
+        ['- Check:\n  ```sh', '\t', '  '], ['-\t```sh', '  \t', '\t'],
+        ['- Check:\n  ```sh\n\t\t```', '\t', '\t'],
+    ]) {
+        const block = open + '\n' + indent + 'curl -I https://example.com\n' + close + '```\n\n';
+        assert.equal(sanitize(block + 'See https://example.org', 'tiann/iDroid'),
+            block + 'See ``https://example.org``');
+    }
     for (const [prefix, fence] of [['- ', '~~~'], ['12. ', '```']]) {
         const gap = ' '.repeat(prefix.length);
         const command = prefix + fence + 'sh\n' + gap + 'curl -I https://example.com';

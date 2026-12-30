@@ -830,12 +830,16 @@ function quoteLinks(text, repository) {
     }
     // On the next line, a quote needs another '>' and a list item needs
     // indentation in place of its marker. They can nest in either order.
-    const quote = /^ {0,3}>[ \t]?/;
+    const quote = /^ {0,3}> ?/;
     const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/;
     const containers = [];
     let fence;
     for (const line of text.split('\n')) {
-        let content = line, depth = 0;
+        // A tab can finish a list indent and leave columns for the next
+        // container or fence. Expand to four-column stops only for matching.
+        let content = line.split('\t').reduce((left, right) =>
+            left + ' '.repeat(4 - left.length % 4) + right);
+        let depth = 0;
         for (const container of containers) {
             const prefix = container === '>' ? quote.exec(content)?.[0] : container;
             // Blank lines in list items need no indentation.
