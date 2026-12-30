@@ -664,6 +664,27 @@ test('a fenced command keeps its URL, and quoting resumes after the fence', () =
     assert.equal(sanitize(block, 'tiann/iDroid'), block);
 });
 
+test('code fences on list items end before prose outside the list', () => {
+    for (const [prefix, fence] of [['- ', '~~~'], ['12. ', '```']]) {
+        const gap = ' '.repeat(prefix.length);
+        const command = prefix + fence + 'sh\n' + gap + 'curl -I https://example.com';
+        for (const block of [command, command + '\n' + gap + fence]) {
+            assert.equal(sanitize(block + '\n\nSee https://example.org', 'tiann/iDroid'),
+                block + '\n\nSee ``https://example.org``');
+        }
+    }
+});
+
+test('a multiline code span does not hide the prose URL between two spans', () => {
+    const line = 'Check `network\nstatus` at https://example.org then run `curl -V`.';
+    assert.equal(sanitize(line, 'tiann/iDroid'),
+        'Check `network\nstatus` at ``https://example.org`` then run `curl -V`.');
+    const command = 'Run `curl -I\nhttps://example.com`.';
+    assert.equal(sanitize(command, 'tiann/iDroid'), command);
+    assert.equal(sanitize('`network\n\nSee https://example.org and `curl -V`', 'tiann/iDroid'),
+        '`network\n\nSee ``https://example.org`` and `curl -V`');
+});
+
 test('the reply cannot ping, hide markers, sign, or link elsewhere', () => {
     const text = sanitize([
         'Thanks @tiann and @org/team; mail me at a@b.com.',

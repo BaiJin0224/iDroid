@@ -813,27 +813,50 @@ function decide(result, live, target, env) {
     };
 }
 
-function sanitize(text, repository) {
+// URLs already in code are plain text. Adding backticks there changes
+// the command the reporter copies into a terminal (#4408).
+function quoteLinks(text, repository) {
     const allowed = `https://github.com/${repository}`;
-    let fence;
-    return text
+    const result = [], paragraph = [];
+    function flush() {
+        if (!paragraph.length) return;
+        // Equal runs of backticks can enclose several lines in one paragraph.
+        // In prose, only links to this repository may stay clickable.
+        result.push(paragraph.join('\n').replace(
+            /(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)|\b(?:https?:\/\/|www\.)[^\s)\]>`]+/gs,
+            (part, code) => code || part === allowed || part.startsWith(`${allowed}/`)
+                || part.startsWith(`${allowed}#`) ? part : `\`\`${part}\`\``));
+        paragraph.length = 0;
+    }
+    let fence, indent;
+    for (const line of text.split('\n')) {
+        const blank = !line.trim();
+        // A fence opened on a list marker ends at its closing fence or
+        // when the text leaves the item, whichever comes first.
+        if (fence && (blank || line.startsWith(indent))) {
+            fence = codeFence(line.slice(indent.length), fence);
+            result.push(line);
+            continue;
+        }
+        const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(line)?.[0] || '';
+        fence = codeFence(line.slice(item.length));
+        if (blank || item || fence) flush();
+        if (fence) indent = ' '.repeat(item.length);
+        if (blank || fence) result.push(line);
+        else paragraph.push(line);
+    }
+    flush();
+    return result.join('\n');
+}
+
+function sanitize(text, repository) {
+    const cleaned = text
         .replaceAll(SIGNATURE, 'iDroid Bot')
         // No raw HTML: no hidden markers, no images loaded from elsewhere.
         .replace(/</g, '&lt;')
         // No notifications: GitHub notifies whoever an @name names.
-        .replace(/(^|[^\w`])@(?=[A-Za-z0-9])/g, '$1@\u200b')
-        // URLs already in code are plain text. Adding backticks there changes
-        // the command the reporter copies into a terminal (#4408).
-        .split('\n').map(line => {
-            const inside = fence;
-            fence = codeFence(line, fence);
-            if (inside || fence) return line;
-            // Match code spans by equal runs of backticks. In prose, only
-            // links to this repository may stay clickable.
-            return line.replace(/(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)|\b(?:https?:\/\/|www\.)[^\s)\]>`]+/g,
-                (part, code) => code || part === allowed || part.startsWith(`${allowed}/`)
-                    || part.startsWith(`${allowed}#`) ? part : `\`\`${part}\`\``);
-        }).join('\n');
+        .replace(/(^|[^\w`])@(?=[A-Za-z0-9])/g, '$1@\u200b');
+    return quoteLinks(cleaned, repository);
 }
 
 const TEXT = {
