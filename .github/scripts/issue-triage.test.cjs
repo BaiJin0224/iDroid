@@ -642,6 +642,28 @@ test('a snapshot the model changed is refused or found stale', async t => {
     assert.deepEqual(forged.state.posts, []);
 });
 
+test('diagnostic URLs in inline commands stay copyable alongside prose links', () => {
+    const commands = 'Run `curl -I https://192.0.2.1` and `curl -I https://example.com`.';
+    assert.equal(sanitize(commands + ' See https://example.org for details.', 'tiann/iDroid'),
+        commands + ' See ``https://example.org`` for details.');
+    const nested = "Try ``echo '`' https://example.org``";
+    assert.equal(sanitize(nested, 'tiann/iDroid'), nested);
+    assert.equal(sanitize('Unclosed `command https://example.org', 'tiann/iDroid'),
+        'Unclosed `command ``https://example.org``');
+    assert.equal(sanitize('Escaped \\`see https://example.org here\\`', 'tiann/iDroid'),
+        'Escaped \\`see ``https://example.org`` here\\`');
+});
+
+test('a fenced command keeps its URL, and quoting resumes after the fence', () => {
+    for (const [open, close] of [['```', '```'], ['```sh', '````'], ['~~~sh', '~~~']]) {
+        const block = [open, 'curl -I https://192.0.2.1', 'curl -I https://example.com', close].join('\r\n');
+        assert.equal(sanitize(block + '\r\nSee www.example.org', 'tiann/iDroid'),
+            block + '\r\nSee ``www.example.org``');
+    }
+    const block = '````sh\n```\n~~~\ncurl -I https://example.org\n````';
+    assert.equal(sanitize(block, 'tiann/iDroid'), block);
+});
+
 test('the reply cannot ping, hide markers, sign, or link elsewhere', () => {
     const text = sanitize([
         'Thanks @tiann and @org/team; mail me at a@b.com.',

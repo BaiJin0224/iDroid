@@ -204,22 +204,31 @@ function rawKernelLog(text) {
     return lines.length === 3 && lines.every(line => /^ikernel:\s+\S/.test(line));
 }
 
+// An opening fence may have a language. Its closing line may only have more
+// of the same delimiter and whitespace.
+function codeFence(line, fence) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)\r?$/.exec(line);
+    if (!marker) return fence;
+    if (fence) return marker[1].startsWith(fence) && /^[ \t]*$/.test(marker[2]) ? null : fence;
+    return marker[1][0] === '~' || !marker[2].includes('`') ? marker[1] : null;
+}
+
 // Reporters also put a filename on its own line just above a fenced excerpt.
 // Only count diagnostics inside the same complete block.
 function fencedLog(text) {
     let fence, prefix, remaining, matches;
     for (const line of (text ?? '').split(/\r?\n/)) {
         const content = line.trim();
-        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        const next = codeFence(line, fence);
         if (fence) {
-            if (marker && marker[1].startsWith(fence) && /^[ \t]*$/.test(marker[2])) {
+            if (!next) {
                 if (remaining >= 0 && matches >= 2) return true;
                 fence = prefix = null;
             } else if (--remaining >= 0 && prefix?.test(content)) {
                 matches++;
             }
-        } else if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-            fence = marker[1];
+        } else if (next) {
+            fence = next;
             remaining = 100;
             matches = 0;
         } else if (content) {
@@ -806,15 +815,25 @@ function decide(result, live, target, env) {
 
 function sanitize(text, repository) {
     const allowed = `https://github.com/${repository}`;
+    let fence;
     return text
         .replaceAll(SIGNATURE, 'iDroid Bot')
         // No raw HTML: no hidden markers, no images loaded from elsewhere.
         .replace(/</g, '&lt;')
         // No notifications: GitHub notifies whoever an @name names.
         .replace(/(^|[^\w`])@(?=[A-Za-z0-9])/g, '$1@\u200b')
-        // Links go to this repository only; anything else stays visible but not clickable.
-        .replace(/\b(?:https?:\/\/|www\.)[^\s)\]>`]+/g, url => url === allowed || url.startsWith(`${allowed}/`)
-            || url.startsWith(`${allowed}#`) ? url : `\`\`${url}\`\``);
+        // URLs already in code are plain text. Adding backticks there changes
+        // the command the reporter copies into a terminal (#4408).
+        .split('\n').map(line => {
+            const inside = fence;
+            fence = codeFence(line, fence);
+            if (inside || fence) return line;
+            // Match code spans by equal runs of backticks. In prose, only
+            // links to this repository may stay clickable.
+            return line.replace(/(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)|\b(?:https?:\/\/|www\.)[^\s)\]>`]+/g,
+                (part, code) => code || part === allowed || part.startsWith(`${allowed}/`)
+                    || part.startsWith(`${allowed}#`) ? part : `\`\`${part}\`\``);
+        }).join('\n');
 }
 
 const TEXT = {
