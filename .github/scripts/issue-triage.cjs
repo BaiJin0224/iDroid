@@ -828,22 +828,44 @@ function quoteLinks(text, repository) {
                 || part.startsWith(`${allowed}#`) ? part : `\`\`${part}\`\``));
         paragraph.length = 0;
     }
-    let fence, indent;
+    let fence, indent, quoteDepth = 0;
     for (const line of text.split('\n')) {
-        const blank = !line.trim();
+        // A deeper quote starts a new block. Inside a fence any extra '>' is literal.
+        let content = line, depth = 0;
+        while (!fence || depth < quoteDepth) {
+            const marker = /^ {0,3}>[ \t]?/.exec(content);
+            if (!marker) break;
+            content = content.slice(marker[0].length);
+            depth++;
+        }
+        if (depth > quoteDepth) flush();
+        // Only prose can continue on a line without the quote marker.
+        if (depth < quoteDepth) fence = null;
+        quoteDepth = depth;
+        const blank = !content.trim();
         // A fence opened on a list marker ends at its closing fence or
         // when the text leaves the item, whichever comes first.
-        if (fence && (blank || line.startsWith(indent))) {
-            fence = codeFence(line.slice(indent.length), fence);
+        if (fence && (blank || content.startsWith(indent))) {
+            fence = codeFence(content.slice(indent.length), fence);
             result.push(line);
             continue;
         }
-        const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(line)?.[0] || '';
-        fence = codeFence(line.slice(item.length));
-        if (blank || item || fence) flush();
-        if (fence) indent = ' '.repeat(item.length);
-        if (blank || fence) result.push(line);
-        else paragraph.push(line);
+        const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(content)?.[0] || '';
+        content = content.slice(item.length);
+        fence = codeFence(content);
+        // A Setext underline or thematic break ends the paragraph without a blank line.
+        const divider = /^ {0,3}(?:=+|-+|([*_-])(?:[ \t]*\1){2,})[ \t]*\r?$/.test(content);
+        if (blank || fence || divider) {
+            flush();
+            if (fence) indent = ' '.repeat(item.length);
+            result.push(line);
+            continue;
+        }
+        // An ATX heading has inline content of its own, separate from both neighbors.
+        const heading = /^ {0,3}#{1,6}(?:[ \t]|\r?$)/.test(content);
+        if (item || heading) flush();
+        paragraph.push(line);
+        if (heading) flush();
     }
     flush();
     return result.join('\n');

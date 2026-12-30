@@ -685,6 +685,31 @@ test('a multiline code span does not hide the prose URL between two spans', () =
         '`network\n\nSee ``https://example.org`` and `curl -V`');
 });
 
+test('inline code cannot cross a heading or a thematic break', () => {
+    const prose = 'See https://example.org and run `curl -V`.';
+    const quoted = 'See ``https://example.org`` and run `curl -V`.';
+    for (const title of ['## Error near `', '   ###### Error near `', 'Error near `\n===', 'Error near `\n* * *']) {
+        assert.equal(sanitize(title + '\n' + prose, 'tiann/iDroid'), title + '\n' + quoted);
+    }
+    assert.equal(sanitize('Error near `\n# ' + prose, 'tiann/iDroid'), 'Error near `\n# ' + quoted);
+    const command = '## Try `curl -I https://example.com`';
+    assert.equal(sanitize(command + '\n' + prose, 'tiann/iDroid'), command + '\n' + quoted);
+});
+
+test('a block quote can start a paragraph or contain a fenced command', () => {
+    const prose = 'See https://example.org and run `curl -V`.';
+    const quoted = 'See ``https://example.org`` and run `curl -V`.';
+    for (const prefix of ['Error near `\n> ', '> ## Error near `\n> ', '> Error near `\n>\n> ']) {
+        assert.equal(sanitize(prefix + prose, 'tiann/iDroid'), prefix + quoted);
+    }
+    const block = '> ~~~sh\n> curl -I https://example.com\n';
+    assert.equal(sanitize(block + prose, 'tiann/iDroid'), block + quoted);
+    const continuation = '> Check `network\nstatus` and ';
+    assert.equal(sanitize(continuation + prose, 'tiann/iDroid'), continuation + quoted);
+    const prompt = '> ~~~sh\n> > curl -I https://example.com\n> ~~~\n';
+    assert.equal(sanitize(prompt + prose, 'tiann/iDroid'), prompt + quoted);
+});
+
 test('the reply cannot ping, hide markers, sign, or link elsewhere', () => {
     const text = sanitize([
         'Thanks @tiann and @org/team; mail me at a@b.com.',
