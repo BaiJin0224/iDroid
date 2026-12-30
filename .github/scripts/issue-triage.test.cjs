@@ -675,6 +675,19 @@ test('code fences on list items end before prose outside the list', () => {
     }
 });
 
+test('command fences follow the nesting order of lists and quotes', () => {
+    for (const [first, next] of [
+        ['- > ', '  > '], ['> 12. ', '>     '], ['- > - ', '  >   '], ['1. Logs\n   > ', '   > '],
+    ]) {
+        const block = first + '```sh\n' + next + 'curl -I https://example.com\n';
+        const closed = block + next + '```\n' + next;
+        for (const prefix of [closed, block + '\n']) {
+            assert.equal(sanitize(prefix + 'See https://example.org', 'tiann/iDroid'),
+                prefix + 'See ``https://example.org``');
+        }
+    }
+});
+
 test('a multiline code span does not hide the prose URL between two spans', () => {
     const line = 'Check `network\nstatus` at https://example.org then run `curl -V`.';
     assert.equal(sanitize(line, 'tiann/iDroid'),

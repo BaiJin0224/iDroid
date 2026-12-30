@@ -828,42 +828,47 @@ function quoteLinks(text, repository) {
                 || part.startsWith(`${allowed}#`) ? part : `\`\`${part}\`\``));
         paragraph.length = 0;
     }
-    let fence, indent, quoteDepth = 0;
+    // On the next line, a quote needs another '>' and a list item needs
+    // indentation in place of its marker. They can nest in either order.
+    const quote = /^ {0,3}>[ \t]?/;
+    const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/;
+    const containers = [];
+    let fence;
     for (const line of text.split('\n')) {
-        // A deeper quote starts a new block. Inside a fence any extra '>' is literal.
         let content = line, depth = 0;
-        while (!fence || depth < quoteDepth) {
-            const marker = /^ {0,3}>[ \t]?/.exec(content);
-            if (!marker) break;
-            content = content.slice(marker[0].length);
+        for (const container of containers) {
+            const prefix = container === '>' ? quote.exec(content)?.[0] : container;
+            // Blank lines in list items need no indentation.
+            if (!prefix || (!content.startsWith(prefix) && content.trim())) break;
+            content = content.slice(prefix.length);
             depth++;
         }
-        if (depth > quoteDepth) flush();
-        // Only prose can continue on a line without the quote marker.
-        if (depth < quoteDepth) fence = null;
-        quoteDepth = depth;
-        const blank = !content.trim();
-        // A fence opened on a list marker ends at its closing fence or
-        // when the text leaves the item, whichever comes first.
-        if (fence && (blank || content.startsWith(indent))) {
-            fence = codeFence(content.slice(indent.length), fence);
+        // Leaving a container ends its fence. Within it additional markers
+        // are literal parts of the example.
+        if (fence && depth === containers.length) {
+            fence = codeFence(content, fence);
             result.push(line);
             continue;
         }
-        const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(content)?.[0] || '';
-        content = content.slice(item.length);
+        containers.length = depth;
+        for (;;) {
+            const marker = quote.exec(content) || item.exec(content);
+            if (!marker) break;
+            const prefix = marker[0];
+            containers.push(prefix.includes('>') ? '>' : ' '.repeat(prefix.length));
+            content = content.slice(prefix.length);
+        }
         fence = codeFence(content);
         // A Setext underline or thematic break ends the paragraph without a blank line.
         const divider = /^ {0,3}(?:=+|-+|([*_-])(?:[ \t]*\1){2,})[ \t]*\r?$/.test(content);
-        if (blank || fence || divider) {
+        if (!content.trim() || fence || divider) {
             flush();
-            if (fence) indent = ' '.repeat(item.length);
             result.push(line);
             continue;
         }
         // An ATX heading has inline content of its own, separate from both neighbors.
         const heading = /^ {0,3}#{1,6}(?:[ \t]|\r?$)/.test(content);
-        if (item || heading) flush();
+        if (containers.length > depth || heading) flush();
         paragraph.push(line);
         if (heading) flush();
     }
